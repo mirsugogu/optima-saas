@@ -1,0 +1,60 @@
+services:
+  mysqldb:
+    image: mysql:8.0
+    container_name: mysqldb_optima
+    restart: always
+    environment:
+      MYSQL_DATABASE: optima_db
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_USER: optima_user
+      MYSQL_PASSWORD: optima_pass
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./docs/schema_v20.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # la api espera a que mysql responda de verdad y no solo a que arranque
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uoptima_user", "-poptima_pass"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - optima-network
+
+  api:
+    image: maven:3.9.9-eclipse-temurin-21
+    container_name: api_optima_dev
+    working_dir: /app
+    restart: on-failure
+    depends_on:
+      mysqldb:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - ~/.m2:/root/.m2
+    command: mvn spring-boot:run
+    # variables privadas y valores de entorno
+    env_file:
+      - .env
+    environment:
+      # conexion de base de datos en utf8
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysqldb:3306/optima_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
+      SPRING_DATASOURCE_USERNAME: optima_user
+      SPRING_DATASOURCE_PASSWORD: optima_pass
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SPRING_DEVTOOLS_RESTART_ENABLED: "true"
+      SPRING_DEVTOOLS_LIVERELOAD_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: "-Dspring.devtools.restart.enabled=true -Dspring.devtools.restart.pollInterval=1000 -Dspring.devtools.restart.quietPeriod=400"
+      SPRING_DEVTOOLS_RESTART_TRIGGER_FILE: ".reloadtrigger"
+    networks:
+      - optima-network
+
+networks:
+  optima-network:
+    driver: bridge
+
+volumes:
+  db_data:
